@@ -1,0 +1,50 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build SoundDivider.Tests -c Release
+      - run: dotnet run --project SoundDivider.Tests -c Release --no-build
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: dotnet publish SoundDivider -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:Version=$($env:GITHUB_REF_NAME.Substring(1)) -o dist
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: windows-x64
+          path: dist/SoundDivider.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Publish standalone app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" SoundDivider.exe --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Sound Divider $GITHUB_REF_NAME" \
+            --notes "Download **SoundDivider.exe** below and open it on Windows 11 x64. No installation required. Choose your second audio output and click **Start sharing**."
